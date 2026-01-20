@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Mapa + Ficha Censal – Viña del Mar</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+  <style>
+    body { margin: 0; font-family: system-ui, Arial; }
+    #map { height: 100vh; width: 100%; }
+
+    /* Panel buscador */
+    #searchPanel{
+      position: absolute;
+      z-index: 9999;
+      top: 12px;
+      left: 12px;
+      background: rgba(255,255,255,0.95);
+      padding: 10px;
+      border-radius: 10px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.15);
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    #address{
+      width: 320px;
+      padding: 8px 10px;
+      border: 1px solid #999;
+      border-radius: 8px;
+      outline: none;
+    }
+    #btnSearch{
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid #666;
+      cursor: pointer;
+      background: white;
+    }
+
+    /* Ficha censal */
+    .card{
+      position:absolute;
+      z-index:9999;
+      top: 70px;
+      right: 12px;
+      width: 360px;
+      max-height: calc(100vh - 90px);
+      overflow:auto;
+      background: rgba(255,255,255,0.97);
+      border: 1px solid rgba(0,0,0,0.08);
+      border-radius: 14px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.18);
+      padding: 12px 12px 10px;
+    }
+    .hidden{ display:none; }
+
+    .card-header{
+      display:flex;
+      align-items:center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .card-title{
+      font-weight: 800;
+      font-size: 16px;
+    }
+    .card-sub{
+      margin-top: 4px;
+      color: #444;
+      font-size: 12px;
+      line-height: 1.2;
+    }
+    #btnCloseCard{
+      background: rgba(0,0,0,0.04);
+      border: 1px solid rgba(0,0,0,0.12);
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 16px;
+      line-height: 1;
+      color: #333;
+    }
+    #btnCloseCard:hover{ background: rgba(0,0,0,0.08); }
+
+    .chips{
+      display:flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 10px 0 8px;
+    }
+    .chip{
+      font-size: 12px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(0,0,0,0.12);
+      background: rgba(0,0,0,0.03);
+    }
+
+    .grid{
+      display:grid;
+      grid-template-columns: 1fr;
+      gap: 6px;
+    }
+    .row{
+      display:flex;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(0,0,0,0.03);
+      border: 1px solid rgba(0,0,0,0.06);
+    }
+    .row span{ color:#444; font-size: 13px; }
+    .row b{ font-size: 13px; }
+
+    .card-footer{
+      margin-top: 10px;
+      display:flex;
+      align-items:center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .btn-mini{
+      padding: 7px 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(0,0,0,0.25);
+      background: white;
+      cursor:pointer;
+      white-space: nowrap;
+    }
+    .hint{ font-size: 11px; color:#555; }
+
+    /* Toast */
+    .toast{
+      position: absolute;
+      z-index: 99999;
+      right: 16px;
+      bottom: 16px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(20,20,20,0.92);
+      color: white;
+      font-size: 13px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.25);
+      display: none;
+      align-items: center;
+      gap: 8px;
+      max-width: 340px;
+    }
+    .toast.show{
+      display:flex;
+      animation: toastIn 0.18s ease-out;
+    }
+    @keyframes toastIn{
+      from { transform: translateY(8px); opacity: 0; }
+      to   { transform: translateY(0); opacity: 1; }
+    }
+  </style>
+</head>
+
+<body>
+  <!-- Buscador -->
+  <div id="searchPanel">
+    <input id="address" placeholder="Escribe una dirección...">
+    <button id="btnSearch" type="button">Buscar</button>
+  </div>
+
+  <!-- Ficha censal -->
+  <div id="censusCard" class="card hidden">
+    <div class="card-header">
+      <span class="card-title">Ficha Censal</span>
+      <button id="btnCloseCard" title="Cerrar" type="button">✕</button>
+    </div>
+
+    <div class="card-sub" id="cardAddress">—</div>
+
+    <div class="chips" id="chipRow"></div>
+
+    <div class="grid">
+      <div class="row"><span>Manzana</span><b id="v_manzent">—</b></div>
+      <div class="row"><span>Comuna</span><b id="v_comuna">—</b></div>
+      <div class="row"><span>Distrito</span><b id="v_distrito">—</b></div>
+
+      <div class="row"><span>Población</span><b id="v_nper">—</b></div>
+      <div class="row"><span>Hombres</span><b id="v_h">—</b></div>
+      <div class="row"><span>Mujeres</span><b id="v_m">—</b></div>
+
+      <div class="row"><span>Edad prom.</span><b id="v_edad">—</b></div>
+    </div>
+
+    <div class="card-footer">
+      <button id="btnCopy" class="btn-mini" type="button">Copiar</button>
+      <span class="hint">Tip: busca una dirección.</span>
+    </div>
+  </div>
+
+  <!-- Mapa -->
+  <div id="map"></div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <script>
+    // ✅ Si quieres dibujar geojson, deja esto (si no existe, no pasa nada)
+    // CAMBIA la ruta si tu archivo tiene otro nombre o está en data/
+    const GEOJSON_URL = "/static/data/manzanas_vina.geojson";
+
+    // ===== Toast =====
+    let _toastTimer = null;
+    function showToast(msg){
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.classList.add("show");
+      if (_toastTimer) clearTimeout(_toastTimer);
+      _toastTimer = setTimeout(() => t.classList.remove("show"), 1800);
+    }
+
+    // ===== Mapa =====
+    const map = L.map("map").setView([-33.0458, -71.6197], 13);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: "&copy; OpenStreetMap"
+    }).addTo(map);
+
+    // Intentar dibujar el geojson (opcional)
+    fetch(GEOJSON_URL)
+      .then(r => r.ok ? r.json() : null)
+      .then(gj => {
+        if (!gj) return;
+        const layer = L.geoJSON(gj, { style: { weight:1, fillOpacity:0.12 } }).addTo(map);
+        map.fitBounds(layer.getBounds());
+      })
+      .catch(() => { /* no molestamos si no existe */ });
+
+    // ===== Helpers ficha =====
+    function fmt(v){
+      return (v === null || v === undefined || v === "") ? "—" : v;
+    }
+    function setText(id, v){
+      document.getElementById(id).textContent = fmt(v);
+    }
+
+    function setChips(m){
+      const chipRow = document.getElementById("chipRow");
+      chipRow.innerHTML = "";
+
+      const chips = [
+        ["MANZENT", m?.MANZENT],
+        ["Población", m?.n_per],
+        ["Edad prom.", m?.prom_edad],
+      ];
+
+      for (const [k, v] of chips){
+        const div = document.createElement("div");
+        div.className = "chip";
+        div.textContent = `${k}: ${fmt(v)}`;
+        chipRow.appendChild(div);
+      }
+    }
+
+    function mostrarFicha(direccion, manzana){
+      const card = document.getElementById("censusCard");
+      card.classList.remove("hidden");
+
+      setText("cardAddress", direccion);
+      setChips(manzana);
+
+      setText("v_manzent", manzana?.MANZENT);
+      setText("v_comuna",  manzana?.COMUNA);
+      setText("v_distrito",manzana?.DISTRITO);
+
+      setText("v_nper",    manzana?.n_per);
+      setText("v_h",       manzana?.n_hombres);
+      setText("v_m",       manzana?.n_mujeres);
+      setText("v_edad",    manzana?.prom_edad);
+    }
+
+    // ===== Botón cerrar =====
+    document.getElementById("btnCloseCard").addEventListener("click", () => {
+      document.getElementById("censusCard").classList.add("hidden");
+    });
+
+    // ===== Copiar =====
+    document.getElementById("btnCopy").addEventListener("click", async () => {
+      const manzent  = document.getElementById("v_manzent").textContent;
+      const comuna   = document.getElementById("v_comuna").textContent;
+      const distrito = document.getElementById("v_distrito").textContent;
+      const pob      = document.getElementById("v_nper").textContent;
+
+      const text = `MANZENT: ${manzent}\nComuna: ${comuna}\nDistrito: ${distrito}\nPoblación: ${pob}`;
+
+      try{
+        await navigator.clipboard.writeText(text);
+        showToast("Copiado ✅");
+      }catch{
+        showToast("No se pudo copiar 😕");
+      }
+    });
+
+    // ===== API =====
+    async function geocode(addr){
+      const r = await fetch(`/api/geocode/?address=${encodeURIComponent(addr)}`);
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error || "No se pudo geocodificar");
+      return data; // {lat, lng, direccion, manzana}
+    }
+
+    // ===== Buscar =====
+    let marker = null;
+
+    document.getElementById("btnSearch").addEventListener("click", async () => {
+      const addr = document.getElementById("address").value.trim();
+      if (!addr){
+        showToast("Escribe una dirección 🙂");
+        return;
+      }
+
+      try{
+        const { lat, lng, direccion, manzana } = await geocode(addr);
+
+        if (marker) map.removeLayer(marker);
+        marker = L.marker([lat, lng]).addTo(map);
+
+        map.setView([lat, lng], 18);
+
+        // ✅ Aquí aparece el cuadrito con info censal
+        mostrarFicha(direccion ?? addr, manzana);
+
+        marker.bindPopup(`📍 ${direccion ?? addr}`).openPopup();
+
+      }catch(e){
+        showToast(e.message);
+        console.error(e);
+      }
+    });
+
+    // Enter
+    document.getElementById("address").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") document.getElementById("btnSearch").click();
+    });
+  </script>
+</body>
+</html>
